@@ -9,7 +9,7 @@ import api, { SERVER_ORIGIN } from '../../api/axios';
 import ConfirmDialog from '../../components/ConfirmDialog';
 import FormField from '../../components/FormField';
 import useFormValidation from '../../hooks/useFormValidation';
-import { personName, requiredPhone, email } from '../../utils/validation';
+import { personName, requiredPhone, requiredEmail } from '../../utils/validation';
 
 const empty = { name: '', phone: '', email: '', address: '', joiningDate: '' };
 
@@ -32,10 +32,13 @@ export default function Agents() {
   // this stays null unless the broker picks a new image to replace theirs.
   const [imageFile, setImageFile] = useState(null);
   const [err, setErr] = useState('');
+  const [inviteBanner, setInviteBanner] = useState(null);
+  const [copied, setCopied] = useState(false);
+  const [resendingId, setResendingId] = useState(null);
   const v = useFormValidation(form, {
     name: personName('Full name'),
     phone: requiredPhone('Phone number'),
-    email,
+    email: requiredEmail,
     joiningDate: (val) => {
       if (!val) return '';
       const today = new Date();
@@ -120,6 +123,48 @@ export default function Agents() {
 
   const closeForm = () => { setShowForm(false); setEditingId(null); setForm(empty); setImageFile(null); setErr(''); v.reset(); };
 
+  const copyInvite = async (url) => {
+    try {
+      await navigator.clipboard.writeText(url);
+      setCopied(true);
+      setTimeout(() => setCopied(false), 2000);
+    } catch {
+      setCopied(false);
+    }
+  };
+
+  const showInviteBanner = (payload) => {
+    const banner = {
+      name: payload.name,
+      email: payload.email,
+      inviteToken: payload.inviteToken,
+      emailSent: payload.emailSent,
+      emailError: payload.emailError,
+    };
+    setInviteBanner(banner);
+    setCopied(false);
+  };
+
+  const resendInvite = async (agent) => {
+    setResendingId(agent.id);
+    setErr('');
+    try {
+      const { data } = await api.post(`/auth/agents/${agent.id}/invite`);
+      showInviteBanner({
+        name: agent.name,
+        email: agent.email,
+        inviteToken: data.inviteToken,
+        emailSent: data.emailSent,
+        emailError: data.emailError,
+      });
+      dispatch(agentsResource.fetchAll());
+    } catch (ex) {
+      setErr(ex.response?.data?.message || 'Failed to send invite.');
+    } finally {
+      setResendingId(null);
+    }
+  };
+
   const setField = (key, val) => {
     setForm((f) => ({ ...f, [key]: val }));
     v.touch(key);
@@ -136,6 +181,13 @@ export default function Agents() {
       } else {
         const { data } = await api.post('/auth/agents', form);
         agentId = data.user.id;
+        showInviteBanner({
+          name: data.user.name,
+          email: data.user.email,
+          inviteToken: data.inviteToken,
+          emailSent: data.emailSent,
+          emailError: data.emailError,
+        });
       }
       // Profile Image staged in this form — upload/replace it now that we
       // have a real agent id. Non-blocking: the create/update above is still
@@ -230,7 +282,7 @@ export default function Agents() {
       {showForm && (
         <div className="card" style={{ marginBottom: 20 }}>
           <div className="card-title" style={{ marginBottom: 6 }}>{editingId ? 'Edit Agent' : 'New Agent'}</div>
-          {!editingId && <p className="cell-sub" style={{ marginBottom: 14 }}>The agent will sign in using their phone number — no password needed.</p>}
+          {!editingId && <p className="cell-sub" style={{ marginBottom: 14 }}>Fill the details and send an invite. The agent gets an invitation token by email, enters that token with the same email, sets a password, then verifies mobile with OTP to activate.</p>}
           {err && <div className="auth-error">{err}</div>}
           <form onSubmit={handleSubmit} noValidate>
             <div className="form-grid">
@@ -240,7 +292,7 @@ export default function Agents() {
               <FormField label="Phone Number" required error={v.show('phone')}>
                 <input type="tel" placeholder="+91 98200 12345" value={form.phone} onChange={(e) => setField('phone', e.target.value)} onBlur={() => v.touch('phone')} />
               </FormField>
-              <FormField label="Email (optional)" error={v.show('email')}>
+              <FormField label="Email" required error={v.show('email')}>
                 <input type="email" value={form.email} onChange={(e) => setField('email', e.target.value)} onBlur={() => v.touch('email')} />
               </FormField>
               <FormField label="Address">
@@ -259,12 +311,35 @@ export default function Agents() {
               />
             </div>
             <div style={{ marginTop: 16 }}>
-              <button className="btn btn-primary">{editingId ? 'Save Changes' : 'Create Agent'}</button>{' '}
+              <button className="btn btn-primary">{editingId ? 'Save Changes' : 'Create & Invite'}</button>{' '}
               <button type="button" className="btn btn-ghost" onClick={closeForm}>Cancel</button>
             </div>
           </form>
         </div>
       )}
+
+      {inviteBanner && (
+        <div className="card" style={{ marginBottom: 20 }}>
+          <div className="card-title" style={{ marginBottom: 6 }}>Invite ready for {inviteBanner.name}</div>
+          {inviteBanner.emailSent ? (
+            <p className="cell-sub" style={{ marginBottom: 0 }}>
+              Invitation token emailed to {inviteBanner.email}. They paste this token on Accept invitation with the same email — a shared link cannot open the account.
+            </p>
+          ) : (
+            <p className="cell-sub" style={{ marginBottom: 0, color: 'var(--red)' }}>
+              {inviteBanner.emailError || 'The invite email could not be sent.'} Copy the invitation token below and share it with them.
+            </p>
+          )}
+          <div className="invite-url">{inviteBanner.inviteToken}</div>
+          <button type="button" className="btn btn-ghost" onClick={() => copyInvite(inviteBanner.inviteToken)}>
+            {copied ? 'Copied' : 'Copy invitation token'}
+          </button>
+          {' '}
+          <button type="button" className="btn btn-ghost" onClick={() => setInviteBanner(null)}>Dismiss</button>
+        </div>
+      )}
+
+      {err && !showForm && <div className="auth-error">{err}</div>}
 
       <div className="agent-grid">
         {tab === 'inactive' && inactiveLoading && (
@@ -284,7 +359,11 @@ export default function Agents() {
               <div className="cell-main">{a.name}</div>
               <div className="cell-sub">{a.phone}</div>
               {a.joiningDate && <div className="cell-sub">Joined {new Date(a.joiningDate).toLocaleDateString('en-IN', { day: 'numeric', month: 'short', year: 'numeric' })}</div>}
-              <div style={{ marginTop: 10 }}><span className={`badge ${statusColor[a.status] || 'blue'}`}>{a.status}</span></div>
+              <div style={{ marginTop: 10 }}>
+                <span className={`badge ${statusColor[a.status] || 'blue'}`}>{a.status}</span>
+                {(a.accountStatus === 'invited' || a.invitePending) && <span className="badge amber" style={{ marginLeft: 6 }}>Invited</span>}
+                {a.accountStatus === 'password_set' && <span className="badge amber" style={{ marginLeft: 6 }}>Password set · Verify mobile</span>}
+              </div>
             </div>
 
             {/* <div className="agent-stats">
@@ -306,6 +385,17 @@ export default function Agents() {
             <div style={{ textAlign: 'center', marginTop: 8 }}>
               <span className="link-btn" onClick={() => openEdit(a)}>Edit</span>
               {' · '}
+              {(a.accountStatus === 'invited' || a.invitePending) && (
+                <>
+                  <span
+                    className="link-btn"
+                    onClick={() => { if (resendingId !== a.id) resendInvite(a); }}
+                  >
+                    {resendingId === a.id ? 'Sending…' : 'Resend invite'}
+                  </span>
+                  {' · '}
+                </>
+              )}
               <span className="link-btn" style={{ color: 'var(--red)' }} onClick={() => handleDelete(a)}>Delete</span>
             </div>
 

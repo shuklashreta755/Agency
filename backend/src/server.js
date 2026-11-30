@@ -94,6 +94,27 @@ async function start() {
     await sequelize.authenticate();
     console.log('✓ PostgreSQL connected.');
     await CustomUnitFeature.sync().catch((err) => console.error('Custom unit features sync failed:', err.message));
+    const authCols = [
+      'ALTER TABLE users ADD COLUMN IF NOT EXISTS password_hash VARCHAR(255)',
+      'ALTER TABLE users ADD COLUMN IF NOT EXISTS invite_token_hash VARCHAR(255)',
+      'ALTER TABLE users ADD COLUMN IF NOT EXISTS invite_token_expires TIMESTAMP WITH TIME ZONE',
+      'ALTER TABLE users ADD COLUMN IF NOT EXISTS invite_accepted_at TIMESTAMP WITH TIME ZONE',
+      'ALTER TABLE users ADD COLUMN IF NOT EXISTS invite_pending BOOLEAN NOT NULL DEFAULT false',
+      'ALTER TABLE users ADD COLUMN IF NOT EXISTS smtp_host VARCHAR(255)',
+      'ALTER TABLE users ADD COLUMN IF NOT EXISTS smtp_port INTEGER',
+      'ALTER TABLE users ADD COLUMN IF NOT EXISTS smtp_user VARCHAR(255)',
+      'ALTER TABLE users ADD COLUMN IF NOT EXISTS smtp_pass VARCHAR(255)',
+      'ALTER TABLE users ADD COLUMN IF NOT EXISTS smtp_from VARCHAR(255)',
+      "ALTER TABLE users ADD COLUMN IF NOT EXISTS account_status VARCHAR(32) NOT NULL DEFAULT 'active'",
+      'ALTER TABLE users ADD COLUMN IF NOT EXISTS invite_clicked_at TIMESTAMP WITH TIME ZONE',
+      'ALTER TABLE users ADD COLUMN IF NOT EXISTS mobile_verified_at TIMESTAMP WITH TIME ZONE',
+    ];
+    for (const sql of authCols) {
+      await sequelize.query(sql).catch((err) => console.error('User auth columns sync failed:', err.message));
+    }
+    await sequelize.query(`
+      UPDATE users SET account_status = 'invited' WHERE invite_pending = true AND (account_status IS NULL OR account_status = 'active');
+    `).catch((err) => console.error('Account status backfill failed:', err.message));
     // Catches any lead whose booking was already fully paid before the
     // auto-conversion-to-Client logic existed (see bookingController.payInstallment).
     await backfillFullyPaidLeadConversions().catch((err) => console.error('Backfill (lead->client) failed:', err.message));

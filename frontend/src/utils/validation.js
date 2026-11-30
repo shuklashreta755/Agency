@@ -53,6 +53,17 @@ export function email(v) {
   return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(v).trim()) ? '' : 'Enter a valid email address.';
 }
 
+export function requiredEmail(v) {
+  if (isBlank(v)) return 'Email is required.';
+  return email(v);
+}
+
+export function password(v) {
+  if (isBlank(v)) return 'Password is required.';
+  if (String(v).length < 8) return 'Password must be at least 8 characters.';
+  return '';
+}
+
 export function otpCode(v) {
   const s = String(v || '').trim();
   if (!s) return 'OTP is required.';

@@ -4,6 +4,16 @@ const { User } = require('../models');
 const { normalizePhone } = require('../utils/phone');
 const firebaseAdmin = require('../config/firebaseAdmin');
 const { logActivity } = require('../utils/activityLogger');
+const {
+  hashPassword,
+  verifyPassword,
+  passwordError,
+  newInviteToken,
+  hashInviteToken,
+  inviteExpiresAt,
+  normalizeEmail,
+} = require('../utils/password');
+const { trySendInviteEmail } = require('../utils/mailer');
 
 function signToken(user) {
   return jwt.sign({ id: user.id, role: user.role }, process.env.JWT_SECRET, {
@@ -15,12 +25,49 @@ function sanitize(user) {
   return user.toJSON();
 }
 
+function issueSession(user, res) {
+  return res.json({ user: sanitize(user), token: signToken(user) });
+}
+
+function issueInvite() {
+  const token = newInviteToken();
+  return {
+    token,
+    fields: {
+      inviteTokenHash: hashInviteToken(token),
+      inviteTokenExpires: inviteExpiresAt(),
+      invitePending: true,
+      inviteAcceptedAt: null,
+      inviteClickedAt: null,
+      accountStatus: 'invited',
+    },
+  };
+}
+
+async function findInvite(rawToken, rawEmail) {
+  const token = String(rawToken || '').trim();
+  const email = normalizeEmail(rawEmail);
+  if (!token) return { error: 'Enter the invitation token from your email.', status: 400 };
+  if (!email) return { error: 'Enter a valid email address.', status: 400 };
+  const agent = await User.findOne({
+    where: { inviteTokenHash: hashInviteToken(token), email, role: 'agent' },
+  });
+  if (!agent || !agent.invitePending) {
+    return { error: 'This token and email do not match, or the invite was already used.', status: 404 };
+  }
+  if (agent.inviteTokenExpires && new Date(agent.inviteTokenExpires) < new Date()) {
+    return { error: 'This invitation has expired. Ask your broker to send a new one.', status: 410 };
+  }
+  return { agent };
+}
+
+function accountStatusOf(user) {
+  if (!user) return null;
+  if (user.accountStatus) return user.accountStatus;
+  return user.invitePending ? 'invited' : 'active';
+}
+
 // POST /api/auth/firebase-login  { idToken }
-// The frontend uses the Firebase Web SDK to send a real OTP over SMS and verify it
-// client-side (this is what actually delivers the code to the user's phone — Firebase
-// handles that end-to-end). Once verified, Firebase gives the browser a signed ID token
-// proving ownership of that phone number; this endpoint verifies that token server-side
-// with the Firebase Admin SDK and then maps the phone number to an account in our system.
 async function firebaseLogin(req, res) {
   try {
     if (!firebaseAdmin) {
@@ -40,31 +87,65 @@ async function firebaseLogin(req, res) {
     if (!phone) return res.status(400).json({ message: 'Could not read a valid phone number from the verification.' });
 
     const user = await User.findOne({ where: { phone, isActive: true } });
-    if (!user) {
+    if (!user || !user.isActive) {
       return res.status(404).json({ message: 'Account not found. Please contact the broker.' });
     }
-
-    await User.update({ status: 'online' }, { where: { id: user.id } });
-    const token = signToken(user);
-    res.json({ user: sanitize(user), token });
+    const accountStatus = accountStatusOf(user);
+    if (accountStatus === 'invited') {
+      return res.status(403).json({ message: 'Please accept your invitation and set a password first.' });
+    }
+    const patch = { status: 'online' };
+    if (accountStatus === 'password_set' && user.role === 'agent') {
+      patch.accountStatus = 'active';
+      patch.mobileVerifiedAt = new Date();
+    }
+    await user.update(patch);
+    return issueSession(user, res);
   } catch (err) {
     res.status(500).json({ message: 'Login failed.', error: err.message });
   }
 }
 
-// POST /api/auth/agents  (Broker creates an Agent account — no password, phone is the login credential)
+// POST /api/auth/login  { email, password }
+async function loginWithPassword(req, res) {
+  try {
+    const email = normalizeEmail(req.body.email);
+    const password = req.body.password;
+    if (!email) return res.status(400).json({ message: 'Enter a valid email address.' });
+    if (!password) return res.status(400).json({ message: 'Password is required.' });
+
+    const user = await User.findOne({ where: { email, isActive: true } });
+    if (!user || !user.passwordHash || !verifyPassword(password, user.passwordHash)) {
+      return res.status(401).json({ message: 'Incorrect email or password.' });
+    }
+    const accountStatus = accountStatusOf(user);
+    if (accountStatus === 'invited') {
+      return res.status(403).json({ message: 'Please accept your invitation and set a password first.' });
+    }
+    if (accountStatus === 'password_set') {
+      return res.status(403).json({ message: 'Verify your mobile number with OTP to activate your account.' });
+    }
+
+    await user.update({ status: 'online' });
+    return issueSession(user, res);
+  } catch (err) {
+    res.status(500).json({ message: 'Login failed.', error: err.message });
+  }
+}
+
+// POST /api/auth/agents  (Broker creates an agent and issues an invite)
 async function createAgent(req, res) {
   try {
-    const { name, phone: rawPhone, email, address, joiningDate } = req.body;
+    const { name, phone: rawPhone, email: rawEmail, address, joiningDate } = req.body;
     if (!name || !rawPhone) {
       return res.status(400).json({ message: 'Name and phone number are required.' });
     }
     const phone = normalizePhone(rawPhone);
     if (!phone) return res.status(400).json({ message: 'Please enter a valid phone number.' });
+    const email = normalizeEmail(rawEmail);
+    if (!email) return res.status(400).json({ message: 'A valid email is required so the agent can accept the invite.' });
 
-    const orClauses = [{ phone }];
-    if (email) orClauses.push({ email });
-    const existing = await User.findOne({ where: { [Op.or]: orClauses } });
+    const existing = await User.findOne({ where: { [Op.or]: [{ phone }, { email }] } });
     if (existing) {
       return res.status(409).json({
         message: existing.phone === phone
@@ -73,9 +154,11 @@ async function createAgent(req, res) {
       });
     }
 
+    const invite = issueInvite();
     const agent = await User.create({
-      name, phone, email: email || null, role: 'agent', brokerId: req.user.id,
+      name, phone, email, role: 'agent', brokerId: req.user.id,
       address: address || null, joiningDate: joiningDate || null,
+      ...invite.fields,
     });
 
     await logActivity({
@@ -83,9 +166,72 @@ async function createAgent(req, res) {
       action: `Created a new agent account for ${name}`, relatedType: 'User', relatedId: agent.id,
     });
 
-    res.status(201).json({ user: sanitize(agent) });
+    const mail = await trySendInviteEmail({
+      broker: req.user, to: email, agentName: name, inviteToken: invite.token,
+    });
+    console.log(`Agent invite for ${email}: sent=${mail.emailSent}`);
+    res.status(201).json({ user: sanitize(agent), inviteToken: invite.token, ...mail });
   } catch (err) {
     res.status(500).json({ message: 'Failed to create agent.', error: err.message });
+  }
+}
+
+// POST /api/auth/agents/:id/invite
+async function resendInvite(req, res) {
+  try {
+    const agent = await User.findOne({
+      where: { id: req.params.id, brokerId: req.user.id, role: 'agent' },
+    });
+    if (!agent) return res.status(404).json({ message: 'Agent not found.' });
+    if (accountStatusOf(agent) !== 'invited') {
+      return res.status(400).json({ message: 'This agent has already accepted their invitation.' });
+    }
+    if (!normalizeEmail(agent.email)) {
+      return res.status(400).json({ message: 'Add a valid email to this agent before sending an invite.' });
+    }
+
+    const invite = issueInvite();
+    await agent.update(invite.fields);
+    const mail = await trySendInviteEmail({
+      broker: req.user, to: agent.email, agentName: agent.name, inviteToken: invite.token,
+    });
+    console.log(`Agent invite for ${agent.email}: sent=${mail.emailSent}`);
+    res.json({ user: sanitize(agent), inviteToken: invite.token, ...mail });
+  } catch (err) {
+    res.status(500).json({ message: 'Failed to send invite.', error: err.message });
+  }
+}
+
+// POST /api/auth/invite/verify  { token, email }
+async function verifyInviteEmail(req, res) {
+  const found = await findInvite(req.body.token, req.body.email);
+  if (found.error) return res.status(found.status).json({ message: found.error });
+  if (!found.agent.inviteClickedAt) {
+    await found.agent.update({ inviteClickedAt: new Date() });
+  }
+  res.json({ ok: true, data: { name: found.agent.name } });
+}
+
+// POST /api/auth/invite/accept  { token, email, password }
+async function acceptInvite(req, res) {
+  try {
+    const found = await findInvite(req.body.token, req.body.email);
+    if (found.error) return res.status(found.status).json({ message: found.error });
+    const pwdErr = passwordError(req.body.password);
+    if (pwdErr) return res.status(400).json({ message: pwdErr });
+
+    await found.agent.update({
+      passwordHash: hashPassword(req.body.password),
+      inviteTokenHash: null,
+      inviteTokenExpires: null,
+      invitePending: false,
+      inviteAcceptedAt: new Date(),
+      accountStatus: 'password_set',
+    });
+
+    res.json({ message: 'Password set. Sign in with phone OTP to activate your account.' });
+  } catch (err) {
+    res.status(500).json({ message: 'Could not accept invitation.', error: err.message });
   }
 }
 
@@ -94,4 +240,12 @@ async function me(req, res) {
   res.json({ user: sanitize(req.user) });
 }
 
-module.exports = { firebaseLogin, createAgent, me };
+module.exports = {
+  firebaseLogin,
+  loginWithPassword,
+  createAgent,
+  resendInvite,
+  verifyInviteEmail,
+  acceptInvite,
+  me,
+};

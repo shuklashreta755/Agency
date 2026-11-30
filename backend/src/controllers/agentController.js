@@ -12,6 +12,7 @@ const {
 } = require("../models");
 const { logActivity } = require("../utils/activityLogger");
 const { normalizePhone } = require("../utils/phone");
+const { normalizeEmail } = require("../utils/password");
 const { notifyAgent } = require("../utils/notify");
 
 // Shared attribute list for returning an agent to the broker panel — keep
@@ -27,6 +28,11 @@ const AGENT_ATTRIBUTES = [
   "address",
   "joiningDate",
   "isActive",
+  "invitePending",
+  "inviteAcceptedAt",
+  "accountStatus",
+  "inviteClickedAt",
+  "mobileVerifiedAt",
   "createdAt",
 ];
 
@@ -122,7 +128,22 @@ async function update(req, res) {
     }
     patch.phone = phone;
   }
-  if (email !== undefined) patch.email = email || null;
+  if (email !== undefined) {
+    const nextEmail = email ? normalizeEmail(email) : null;
+    if (email && !nextEmail) {
+      return res.status(400).json({ message: "Enter a valid email address." });
+    }
+    if (nextEmail && nextEmail !== agent.email) {
+      const clash = await User.findOne({
+        where: { email: nextEmail, id: { [Op.ne]: agent.id } },
+      });
+      if (clash)
+        return res
+          .status(409)
+          .json({ message: "Another account already uses this email." });
+    }
+    patch.email = nextEmail;
+  }
   if (address !== undefined) patch.address = address || null;
   if (joiningDate !== undefined) patch.joiningDate = joiningDate || null;
 

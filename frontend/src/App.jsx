@@ -6,6 +6,7 @@ import ProtectedRoute from './routes/ProtectedRoute';
 import DashboardLayout from './layouts/DashboardLayout';
 
 import Login from './pages/Login';
+import AcceptInvite from './pages/AcceptInvite';
 
 import BrokerDashboard from './pages/broker/Dashboard';
 import Projects from './pages/broker/Projects';
@@ -44,6 +45,8 @@ export default function App() {
   return (
     <Routes>
       <Route path="/login" element={<Login />} />
+      <Route path="/invite" element={<AcceptInvite />} />
+      <Route path="/invite/:token" element={<Navigate to="/invite" replace />} />
 
       {/* Broker panel */}
       <Route path="/broker" element={<ProtectedRoute role="broker"><DashboardLayout role="broker" /></ProtectedRoute>}>

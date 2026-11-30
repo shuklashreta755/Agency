@@ -41,6 +41,8 @@ export default function BrokerDashboard() {
         <KpiCard label="Payment Action Required" value={paymentActionCount} icon={Icons.bookings} color="#e2643a" bg="#fdecea" />
         <KpiCard label="Conversion Rate" value={`${overview.conversionRate ?? 0}%`} trend="2.3%" icon={Icons.reports} color="#1fb579" bg="var(--green-bg)" />
         <KpiCard label="Active Agents" value={overview.activeAgents ?? '—'} trend="1 new" up icon={Icons.agents} color="#e8a13b" bg="var(--amber-bg)" />
+        <KpiCard label="Total Agent Bookings" value={overview.totalBookings ?? '—'} icon={Icons.bookings} color="#2f6fed" bg="var(--blue-100)" />
+        <KpiCard label="Sold Units" value={overview.soldUnits ?? '—'} icon={Icons.soldUnits} color="#c026d3" bg="#fbe7fb" />
       </div>
 
       <PaymentActionRequired basePath="/broker" onCount={setPaymentActionCount} />

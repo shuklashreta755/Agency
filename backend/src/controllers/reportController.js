@@ -1,5 +1,5 @@
-const { fn, col, literal } = require('sequelize');
-const { Lead, Project, User } = require('../models');
+const { Op, fn, col, literal } = require('sequelize');
+const { Lead, Project, User, Booking, Unit } = require('../models');
 
 // GET /api/reports/overview
 async function overview(req, res) {
@@ -13,6 +13,22 @@ async function overview(req, res) {
     ? await User.count({ where: { brokerId: req.brokerId, role: 'agent', status: 'online' } })
     : undefined;
 
+  let totalBookings;
+  let soldUnits;
+  if (req.user.role === 'broker') {
+    const agentBookingWhere = { brokerId: req.brokerId, agentId: { [Op.ne]: null } };
+    const [bookings, sold] = await Promise.all([
+      Booking.count({ where: agentBookingWhere }),
+      Booking.findAll({
+        where: agentBookingWhere,
+        attributes: ['id'],
+        include: [{ model: Unit, as: 'unit', attributes: [], where: { status: 'Sold' }, required: true }],
+      }),
+    ]);
+    totalBookings = bookings;
+    soldUnits = sold.length;
+  }
+
   res.json({
     data: {
       totalLeads,
@@ -20,6 +36,8 @@ async function overview(req, res) {
       conversionRate: totalLeads ? Number(((closedLeads / totalLeads) * 100).toFixed(1)) : 0,
       totalProjects,
       activeAgents,
+      totalBookings,
+      soldUnits,
     },
   });
 }

@@ -1,8 +1,10 @@
 import React, { useEffect, useState } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
+import { useSelector } from 'react-redux';
 import Badge from '../components/Badge';
 import KpiCard from '../components/KpiCard';
 import SearchableSelect from '../components/SearchableSelect';
+import PaymentSlip from '../components/PaymentSlip';
 import { Icons } from '../components/icons';
 import api from '../api/axios';
 import FormField from '../components/FormField';
@@ -21,12 +23,14 @@ const fmt = (v) => `₹${Number(v || 0).toLocaleString('en-IN')}`;
 export default function BookingDetail({ isAgent }) {
   const { id } = useParams();
   const navigate = useNavigate();
+  const user = useSelector((s) => s.auth.user);
 
   const [booking, setBooking] = useState(null);
   const [canManage, setCanManage] = useState(false);
   const [loading, setLoading] = useState(true);
   const [paymentMethods, setPaymentMethods] = useState([]);
   const [payForm, setPayForm] = useState(emptyPaymentForm);
+  const [slipInst, setSlipInst] = useState(null);
   const [saving, setSaving] = useState(false);
   const [formError, setFormError] = useState('');
   const allInstForVal = booking?.installments || [];
@@ -100,6 +104,8 @@ export default function BookingDetail({ isAgent }) {
       setBooking(data.data);
       setPayForm(emptyPaymentForm);
       v.reset();
+      const paid = (data.data.installments || []).find((i) => i.id === currentPayable.id);
+      if (paid) setSlipInst(paid);
     } catch (err) {
       setFormError(err.response?.data?.message || 'Could not record payment.');
     } finally {
@@ -147,7 +153,7 @@ export default function BookingDetail({ isAgent }) {
         <div className="table-wrap">
           <table>
             <thead>
-              <tr><th>Installment</th><th>Milestone / Trigger</th><th>Amount</th><th>Status</th><th>Paid On</th></tr>
+              <tr><th>Installment</th><th>Milestone / Trigger</th><th>Amount</th><th>Status</th><th>Paid On</th><th>Actions</th></tr>
             </thead>
             <tbody>
               {installments.map((inst) => (
@@ -164,11 +170,16 @@ export default function BookingDetail({ isAgent }) {
                     <td className="cell-sub">
                       {inst.status === 'Paid' ? inst.paymentDate : (inst.status === 'Locked' ? 'Pay previous installment first' : '—')}
                     </td>
+                    <td>
+                      {inst.status === 'Paid'
+                        ? <span className="link-btn" onClick={() => setSlipInst(inst)}>Print Slip</span>
+                        : <span className="cell-sub">—</span>}
+                    </td>
                   </tr>
 
                   {inst.status === 'Pending' && inst.id === currentPayable?.id && (
                     <tr>
-                      <td colSpan={5}>
+                      <td colSpan={6}>
                         {canManage ? (
                           <div className="card" style={{ margin: '4px 0 10px', boxShadow: 'none', background: 'var(--bg)' }}>
                             <div className="card-title" style={{ marginBottom: 12, fontSize: 13.5 }}>Enter Payment Details</div>
@@ -229,6 +240,19 @@ export default function BookingDetail({ isAgent }) {
       <div className="card" style={{ marginTop: 16, background: 'var(--blue-100)', boxShadow: 'none' }}>
         <span className="cell-sub">ℹ️ You can proceed to the next installment only after completing the current installment.</span>
       </div>
+
+      {slipInst && (
+        <PaymentSlip
+          booking={booking}
+          installment={slipInst}
+          installments={installments}
+          totalAmount={totalAmount}
+          paidAmount={paidAmount}
+          pendingAmount={pendingAmount}
+          receivedBy={user?.name}
+          onClose={() => setSlipInst(null)}
+        />
+      )}
     </>
   );
 }
