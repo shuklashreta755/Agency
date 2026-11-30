@@ -60,12 +60,31 @@ jobs:
               pm2 restart agency-backend
               pm2 save
 
-              http_status=$(curl --silent --show-error \
-                http://127.0.0.1:5000/api/auth/me \
-                --output /tmp/agency-health-response.json \
-                --write-out '%{http_code}')
-              # This protected endpoint intentionally returns 401 without a token.
-              test "$http_status" = "401"
+              # PM2 reports "online" before the Node process has necessarily
+              # finished connecting to PostgreSQL and started listening.
+              http_status="000"
+              for attempt in {1..15}; do
+                http_status=$(curl --silent \
+                  --connect-timeout 2 \
+                  --max-time 5 \
+                  http://127.0.0.1:5000/api/auth/me \
+                  --output /tmp/agency-health-response.json \
+                  --write-out '%{http_code}' || true)
+
+                # This protected endpoint intentionally returns 401 without a token.
+                if [ "$http_status" = "401" ]; then
+                  break
+                fi
+
+                echo "Backend not ready yet (attempt $attempt/15, status $http_status)."
+                sleep 2
+              done
+
+              if [ "$http_status" != "401" ]; then
+                echo "Backend health check failed with status $http_status."
+                cat /tmp/agency-health-response.json 2>/dev/null || true
+                exit 1
+              fi
 
               echo "Deployment completed successfully."
           REMOTE
