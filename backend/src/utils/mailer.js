@@ -1,9 +1,5 @@
-const crypto = require('crypto');
 const nodemailer = require('nodemailer');
-const firebaseAdmin = require('../config/firebaseAdmin');
 const { invitePageUrl } = require('./password');
-
-const FIREBASE_WEB_KEY = process.env.FIREBASE_WEB_API_KEY || 'AIzaSyByprF-0J3OIC6YHivU4E6jp-rDYrE_QX4';
 
 function smtpConfig(broker) {
   const host = (broker?.smtpHost || process.env.SMTP_HOST || 'smtp.gmail.com').trim();
@@ -73,49 +69,13 @@ async function sendViaSmtp({ broker, to, agentName, inviteToken }) {
   });
 }
 
-async function ensureFirebaseUser(email, name) {
-  if (!firebaseAdmin) throw new Error('Firebase Admin is not configured.');
-  try {
-    return await firebaseAdmin.auth().getUserByEmail(email);
-  } catch (err) {
-    if (err.code !== 'auth/user-not-found') throw err;
-    return firebaseAdmin.auth().createUser({
-      email,
-      displayName: name || undefined,
-      password: `${crypto.randomBytes(16).toString('hex')}A1`,
-    });
-  }
-}
-
-// Firebase can only send its own sign-in mail (no custom token body on Spark).
-// continueUrl is the public accept form — it does not contain the invitation token.
-async function sendViaFirebase({ to, agentName }) {
-  await ensureFirebaseUser(to, agentName);
-  const res = await fetch(
-    `https://identitytoolkit.googleapis.com/v1/accounts:sendOobCode?key=${FIREBASE_WEB_KEY}`,
-    {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({
-        requestType: 'EMAIL_SIGNIN',
-        email: to,
-        continueUrl: invitePageUrl(),
-        canHandleCodeInApp: false,
-      }),
-    }
-  );
-  const data = await res.json();
-  if (!res.ok) {
-    throw new Error(data.error?.message || 'Could not send the invite email.');
-  }
-}
-
 async function sendInviteEmail({ broker, to, agentName, inviteToken }) {
-  if (isSmtpReady(broker)) {
-    await sendViaSmtp({ broker, to, agentName, inviteToken });
-    return { emailSent: true, emailTest: false, emailPreviewUrl: null };
+  if (!isSmtpReady(broker)) {
+    throw new Error(
+      'Invite email is not configured. Add the sender Gmail address and Gmail App Password in Settings, or copy and share the invitation token manually.'
+    );
   }
-  await sendViaFirebase({ to, agentName });
+  await sendViaSmtp({ broker, to, agentName, inviteToken });
   return { emailSent: true, emailTest: false, emailPreviewUrl: null };
 }
 
