@@ -46,7 +46,7 @@ export default function App() {
     <Routes>
       <Route path="/login" element={<Login />} />
       <Route path="/invite" element={<AcceptInvite />} />
-      <Route path="/invite/:token" element={<Navigate to="/invite" replace />} />
+      <Route path="/invite/:token" element={<AcceptInvite />} />
 
       {/* Broker panel */}
       <Route path="/broker" element={<ProtectedRoute role="broker"><DashboardLayout role="broker" /></ProtectedRoute>}>

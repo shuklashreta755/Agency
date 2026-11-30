@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useNavigate, useParams } from 'react-router-dom';
 import api from '../api/axios';
 import FormField from '../components/FormField';
 import { requiredEmail, password as passwordRule } from '../utils/validation';
@@ -11,9 +11,10 @@ function tokenError(value) {
 
 export default function AcceptInvite() {
   const navigate = useNavigate();
+  const { token = '' } = useParams();
   const [agentName, setAgentName] = useState('');
   const [step, setStep] = useState('token'); // 'token' | 'password'
-  const [inviteToken, setInviteToken] = useState('');
+  const [inviteToken, setInviteToken] = useState(token);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [confirm, setConfirm] = useState('');
@@ -80,7 +81,7 @@ export default function AcceptInvite() {
                     setTokenErr(tokenError(e.target.value));
                   }}
                   onBlur={() => setTokenErr(tokenError(inviteToken))}
-                  autoFocus
+                  autoFocus={!token}
                   autoComplete="off"
                   spellCheck={false}
                 />
@@ -94,6 +95,7 @@ export default function AcceptInvite() {
                     setEmailError(requiredEmail(e.target.value));
                   }}
                   onBlur={() => setEmailError(requiredEmail(email))}
+                  autoFocus={Boolean(token)}
                 />
               </FormField>
               <button className="btn btn-primary" style={{ width: '100%', justifyContent: 'center' }} disabled={saving}>
@@ -104,7 +106,7 @@ export default function AcceptInvite() {
         )}
         {step === 'password' && (
           <>
-            <p>Hi{agentName ? ` ${agentName}` : ''}. Token and email match. Set a password, then sign in with phone OTP to activate your account.</p>
+            <p>Hi{agentName ? ` ${agentName}` : ''}. Token and email match. Set a password to activate your account, then sign in with email and password.</p>
             {formError && <div className="auth-error">{formError}</div>}
             <form onSubmit={handleSetPassword} noValidate>
               <FormField label="Password" required error={passwordError} style={{ marginBottom: 14 }}>

@@ -40,7 +40,7 @@ export default function Login() {
   const { status, error: loginError } = useSelector((s) => s.auth);
   const [inviteAccepted] = useState(Boolean(location.state?.inviteAccepted));
 
-  const [method, setMethod] = useState('phone'); // 'phone' | 'email'
+  const [method, setMethod] = useState(inviteAccepted ? 'email' : 'phone'); // 'phone' | 'email'
   const [step, setStep] = useState('phone'); // 'phone' | 'otp'
   const [phone, setPhone] = useState('');
   const [otp, setOtp] = useState('');
@@ -203,7 +203,7 @@ export default function Login() {
 
         {inviteAccepted && !error && (
           <div className="auth-error" style={{ background: 'var(--green-bg)', color: 'var(--green)' }}>
-            Password set. Sign in with your phone OTP to activate your account. After that you can use email and password too.
+            Account verified. Sign in with the email and password you just created.
           </div>
         )}
         {error && <div className="auth-error">{error}</div>}

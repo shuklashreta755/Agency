@@ -362,7 +362,7 @@ export default function Agents() {
               <div style={{ marginTop: 10 }}>
                 <span className={`badge ${statusColor[a.status] || 'blue'}`}>{a.status}</span>
                 {(a.accountStatus === 'invited' || a.invitePending) && <span className="badge amber" style={{ marginLeft: 6 }}>Invited</span>}
-                {a.accountStatus === 'password_set' && <span className="badge amber" style={{ marginLeft: 6 }}>Password set · Verify mobile</span>}
+                {a.accountStatus === 'password_set' && <span className="badge amber" style={{ marginLeft: 6 }}>Password set</span>}
               </div>
             </div>
 

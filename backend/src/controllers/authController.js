@@ -122,11 +122,13 @@ async function loginWithPassword(req, res) {
     if (accountStatus === 'invited') {
       return res.status(403).json({ message: 'Please accept your invitation and set a password first.' });
     }
-    if (accountStatus === 'password_set') {
-      return res.status(403).json({ message: 'Verify your mobile number with OTP to activate your account.' });
-    }
 
-    await user.update({ status: 'online' });
+    await user.update({
+      status: 'online',
+      // Backward compatibility for invitations accepted before email/password
+      // activation became sufficient.
+      ...(accountStatus === 'password_set' && { accountStatus: 'active' }),
+    });
     return issueSession(user, res);
   } catch (err) {
     res.status(500).json({ message: 'Login failed.', error: err.message });
@@ -226,10 +228,10 @@ async function acceptInvite(req, res) {
       inviteTokenExpires: null,
       invitePending: false,
       inviteAcceptedAt: new Date(),
-      accountStatus: 'password_set',
+      accountStatus: 'active',
     });
 
-    res.json({ message: 'Password set. Sign in with phone OTP to activate your account.' });
+    res.json({ message: 'Account verified. You can now sign in with your email and password.' });
   } catch (err) {
     res.status(500).json({ message: 'Could not accept invitation.', error: err.message });
   }

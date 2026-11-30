@@ -40,9 +40,9 @@ function inviteExpiresAt() {
   return new Date(Date.now() + INVITE_TTL_MS);
 }
 
-function invitePageUrl() {
+function invitePageUrl(token) {
   const base = (process.env.CLIENT_URL || 'http://localhost:5173').replace(/\/$/, '');
-  return `${base}/invite`;
+  return token ? `${base}/invite/${encodeURIComponent(token)}` : `${base}/invite`;
 }
 
 function normalizeEmail(raw) {

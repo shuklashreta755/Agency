@@ -12,7 +12,7 @@ const User = sequelize.define('User', {
   inviteTokenExpires: { type: DataTypes.DATE, allowNull: true, field: 'invite_token_expires' },
   inviteAcceptedAt: { type: DataTypes.DATE, allowNull: true, field: 'invite_accepted_at' },
   invitePending: { type: DataTypes.BOOLEAN, defaultValue: false, field: 'invite_pending' },
-  // invited → password_set → active (mobile OTP). Brokers and existing agents are active.
+  // invited → active after the invitation email/token is verified and a password is set.
   accountStatus: { type: DataTypes.STRING(32), allowNull: false, defaultValue: 'active', field: 'account_status' },
   inviteClickedAt: { type: DataTypes.DATE, allowNull: true, field: 'invite_clicked_at' },
   mobileVerifiedAt: { type: DataTypes.DATE, allowNull: true, field: 'mobile_verified_at' },
