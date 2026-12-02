@@ -2,7 +2,7 @@
 import React, { useEffect, useState } from 'react';
 import { useDispatch, useSelector } from 'react-redux';
 import { useNavigate } from 'react-router-dom';
-import { initials } from '../../components/icons';
+import { Icons, initials } from '../../components/icons';
 import { agentsResource, projectsResource, leadsResource } from '../../store/resources';
 import ImageUploadField from '../../components/ImageUploadField';
 import api, { SERVER_ORIGIN } from '../../api/axios';
@@ -383,7 +383,7 @@ export default function Agents() {
             </div>
 
             <div style={{ textAlign: 'center', marginTop: 8 }}>
-              <span className="link-btn" onClick={() => openEdit(a)}>Edit</span>
+              <span className="icon-action" title="Edit" aria-label="Edit" onClick={() => openEdit(a)}>{Icons.edit}</span>
               {' · '}
               {(a.accountStatus === 'invited' || a.invitePending) && (
                 <>
@@ -396,7 +396,7 @@ export default function Agents() {
                   {' · '}
                 </>
               )}
-              <span className="link-btn" style={{ color: 'var(--red)' }} onClick={() => handleDelete(a)}>Delete</span>
+              <span className="icon-action danger" title="Delete" aria-label="Delete" onClick={() => handleDelete(a)}>{Icons.trash}</span>
             </div>
 
             {manageAgentId === a.id && (

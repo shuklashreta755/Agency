@@ -15,7 +15,7 @@ import React, { useEffect, useRef, useState } from 'react';
  * `options` always comes from the caller's real, dynamically-loaded API/Redux
  * data — this component never invents or hardcodes any values itself.
  */
-export default function SearchableSelect({ value, onChange, options, placeholder = 'All', minWidth = 160, variant = 'toolbar', invalid = false, onBlur }) {
+export default function SearchableSelect({ value, onChange, options, placeholder = 'All', minWidth = 160, variant = 'toolbar', invalid = false, onBlur, allowCreate = false, onCreate }) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState('');
   const containerRef = useRef(null);
@@ -38,9 +38,19 @@ export default function SearchableSelect({ value, onChange, options, placeholder
 
   const q = query.trim().toLowerCase();
   const filtered = q ? options.filter((o) => o.label.toLowerCase().includes(q)) : options;
+  const exact = q ? options.find((o) => o.label.toLowerCase() === q) : null;
+  const canCreate = allowCreate && q && !exact;
 
   const select = (val) => {
     onChange(val);
+    setOpen(false);
+    setQuery('');
+    inputRef.current?.blur();
+  };
+
+  const create = () => {
+    if (!canCreate || !onCreate) return;
+    onCreate(query.trim());
     setOpen(false);
     setQuery('');
     inputRef.current?.blur();
@@ -52,7 +62,11 @@ export default function SearchableSelect({ value, onChange, options, placeholder
 
   const handleKeyDown = (e) => {
     if (e.key === 'Escape') { setOpen(false); setQuery(''); inputRef.current?.blur(); }
-    if (e.key === 'Enter' && filtered.length === 1) { e.preventDefault(); select(filtered[0].value); }
+    if (e.key !== 'Enter') return;
+    e.preventDefault();
+    if (exact) select(exact.value);
+    else if (filtered.length === 1) select(filtered[0].value);
+    else if (canCreate) create();
   };
 
   // What the single field displays: while open, the raw text being typed (empty
@@ -133,7 +147,17 @@ export default function SearchableSelect({ value, onChange, options, placeholder
             </div>
           ))}
 
-          {filtered.length === 0 && (
+          {canCreate && filtered.length === 0 && (
+            <div
+              className="cell-sub"
+              onMouseDown={(e) => { e.preventDefault(); create(); }}
+              style={{ padding: '9px 12px', cursor: 'pointer', color: 'var(--blue-600)', fontWeight: 600 }}
+            >
+              Add “{query.trim()}”
+            </div>
+          )}
+
+          {filtered.length === 0 && !canCreate && (
             <div style={{ padding: '16px 12px', textAlign: 'center', color: 'var(--text-600)', fontSize: 12.5 }}>
               No results found
             </div>

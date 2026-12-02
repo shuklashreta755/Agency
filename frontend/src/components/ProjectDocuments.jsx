@@ -1,4 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
+import { Icons } from './icons';
 import api, { SERVER_ORIGIN } from '../api/axios';
 import ConfirmDialog from './ConfirmDialog';
 
@@ -193,9 +194,10 @@ export default function ProjectDocuments({ projectId, pendingFiles = [], onPendi
                       <span
                         onClick={(e) => { e.stopPropagation(); if (doc.pending) removePending(doc._index); else removeUploaded(doc); }}
                         title="Delete"
-                        className="pdoc-delete"
+                        aria-label="Delete"
+                        className="icon-action danger"
                       >
-                        🗑️
+                        {Icons.trash}
                       </span>
                     )}
                   </div>

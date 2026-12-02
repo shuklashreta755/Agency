@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import Badge from '../../components/Badge';
+import { Icons } from '../../components/icons';
 import api from '../../api/axios';
 import ConfirmDialog from '../../components/ConfirmDialog';
 import FormField from '../../components/FormField';
@@ -181,9 +182,8 @@ export default function Builders() {
                   </td>
                   <td><Badge status={b.status} /></td>
                   <td>
-                    <span className="link-btn" onClick={() => openEdit(b)}>Edit</span>
-                    {' · '}
-                    <span className="link-btn" style={{ color: 'var(--red)' }} onClick={() => handleDelete(b)}>Delete</span>
+                    <span className="icon-action" title="Edit" aria-label="Edit" onClick={() => openEdit(b)}>{Icons.edit}</span>
+                    <span className="icon-action danger" title="Delete" aria-label="Delete" onClick={() => handleDelete(b)}>{Icons.trash}</span>
                   </td>
                 </tr>
               ))}

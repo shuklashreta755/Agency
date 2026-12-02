@@ -19,6 +19,7 @@ const unitStorage = multer.diskStorage({
   },
 });
 const uploadUnitImages = multer({ storage: unitStorage, limits: { fileSize: 8 * 1024 * 1024 } });
+const uploadSpreadsheet = multer({ storage: multer.memoryStorage(), limits: { fileSize: 5 * 1024 * 1024 } });
 
 // Project documents (brochures, agreements, RERA copies, etc.) — stored via
 // the generic polymorphic Document model (see models/Document.js /
@@ -79,6 +80,8 @@ router.delete('/:id', authorize('broker'), asyncHandler(ctrl.remove));
 
 // Units (nested under the project) — Units module is broker-managed; agents get
 // read-only access (enforced in the controller: available units only, no installments).
+router.get('/:id/units/import-template', authorize('broker'), unitCtrl.downloadTemplate);
+router.post('/:id/units/import', authorize('broker'), uploadSpreadsheet.single('file'), asyncHandler(unitCtrl.importUnits));
 router.get('/:id/units', asyncHandler(unitCtrl.list));
 router.post('/:id/units', authorize('broker'), uploadUnitImages.array('images', 10), asyncHandler(unitCtrl.create));
 router.post('/:id/units/bulk-price-preview', authorize('broker'), asyncHandler(unitCtrl.bulkPricePreview));

@@ -13,6 +13,9 @@ const { sequelize } = require('../models');
     // leave a booking unassigned) — make sure that actually takes effect even
     // on a database that already had this column as NOT NULL.
     await sequelize.query('ALTER TABLE bookings ALTER COLUMN agent_id DROP NOT NULL;').catch(() => {});
+    await sequelize.query(
+      'ALTER TABLE units ALTER COLUMN unit_type TYPE VARCHAR(80) USING unit_type::text'
+    ).catch(() => {});
 
     process.exit(0);
   } catch (err) {

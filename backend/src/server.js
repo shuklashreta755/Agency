@@ -7,7 +7,7 @@ const morgan = require('morgan');
 const cookieParser = require('cookie-parser');
 const { Server } = require('socket.io');
 
-const { sequelize, CustomUnitFeature } = require('./models');
+const { sequelize, CustomUnitFeature, StaticData } = require('./models');
 const initSockets = require('./sockets');
 const { backfillFullyPaidLeadConversions } = require('./controllers/bookingController');
 
@@ -32,6 +32,7 @@ const builderRoutes = require('./routes/builders');
 const attachmentRoutes = require('./routes/attachments');
 const clientRoutes = require('./routes/clients');
 const unitFeatureRoutes = require('./routes/unitFeatures');
+const staticDataRoutes = require('./routes/staticData');
 
 const app = express();
 const server = http.createServer(app);
@@ -77,6 +78,7 @@ app.use('/api/builders', builderRoutes);
 app.use('/api/attachments', attachmentRoutes);
 app.use('/api/clients', clientRoutes);
 app.use('/api/unit-features', unitFeatureRoutes);
+app.use('/api/static-data', staticDataRoutes);
 
 // 404
 app.use((req, res) => res.status(404).json({ message: 'Route not found.' }));
@@ -115,6 +117,10 @@ async function start() {
     await sequelize.query(`
       UPDATE users SET account_status = 'invited' WHERE invite_pending = true AND (account_status IS NULL OR account_status = 'active');
     `).catch((err) => console.error('Account status backfill failed:', err.message));
+    await StaticData.sync().catch((err) => console.error('Static data sync failed:', err.message));
+    await sequelize.query(
+      'ALTER TABLE units ALTER COLUMN unit_type TYPE VARCHAR(80) USING unit_type::text'
+    ).catch(() => {});
     // Catches any lead whose booking was already fully paid before the
     // auto-conversion-to-Client logic existed (see bookingController.payInstallment).
     await backfillFullyPaidLeadConversions().catch((err) => console.error('Backfill (lead->client) failed:', err.message));

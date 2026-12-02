@@ -5,7 +5,7 @@ import Badge from '../components/Badge';
 import ActivityResponses from '../components/ActivityResponses';
 import LeadResponseModal from '../components/LeadResponseModal';
 import ConfirmDialog from '../components/ConfirmDialog';
-import { initials } from '../components/icons';
+import { Icons, initials } from '../components/icons';
 import { leadsResource, agentsResource, projectsResource } from '../store/resources';
 import SearchableSelect from '../components/SearchableSelect';
 import InterestedInField from '../components/InterestedInField';
@@ -536,7 +536,7 @@ export default function LeadsView({ isAgent }) {
                     {isAgent && leadsTab === 'unassigned'
                       ? <span className="cell-sub">—</span>
                       : <Link className="link-btn" to={`${isAgent ? '/agent' : '/broker'}/leads/${l.id}`}>Open</Link>}
-                    {canEdit(l) && <> · <span className="link-btn" style={{ color: 'var(--red)' }} onClick={() => handleDelete(l)}>Delete</span></>}
+                    {canEdit(l) && <> · <span className="icon-action danger" title="Delete" aria-label="Delete" onClick={() => handleDelete(l)}>{Icons.trash}</span></>}
                   </td>
                 </tr>
               ))}

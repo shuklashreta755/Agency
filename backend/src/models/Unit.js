@@ -1,15 +1,14 @@
 const { DataTypes } = require('sequelize');
 const sequelize = require('../config/db');
-const { UNIT_TYPES, UNIT_STATUSES } = require('../constants/unitEnums');
+const { UNIT_STATUSES } = require('../constants/unitEnums');
 
 const Unit = sequelize.define('Unit', {
   id: { type: DataTypes.UUID, defaultValue: DataTypes.UUIDV4, primaryKey: true },
   projectId: { type: DataTypes.UUID, allowNull: false, field: 'project_id' },
   brokerId: { type: DataTypes.UUID, allowNull: false, field: 'broker_id' },
   unitNo: { type: DataTypes.STRING, allowNull: false, field: 'unit_no' },
-  unitType: { type: DataTypes.ENUM(...UNIT_TYPES), allowNull: false, field: 'unit_type' },
-  // Multi-select — stored as a plain string array. Names are either built-in
-  // UNIT_FEATURES or this broker's custom features (see CustomUnitFeature).
+  unitType: { type: DataTypes.STRING(80), allowNull: false, field: 'unit_type' },
+  // Multi-select — names come from Static Data (unit_feature).
   features: { type: DataTypes.ARRAY(DataTypes.STRING), defaultValue: [] },
   sizeSqft: { type: DataTypes.DECIMAL(10, 2), field: 'size_sqft' },
   basicPrice: { type: DataTypes.DECIMAL(14, 2), allowNull: false, field: 'basic_price' },

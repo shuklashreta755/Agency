@@ -21,6 +21,7 @@ const brokerNav = [
   { to: '/broker/calendar', label: 'Calendar', icon: Icons.calendar },
   { to: '/broker/reports', label: 'Reports', icon: Icons.reports },
   { to: '/broker/history', label: 'History', icon: Icons.history },
+  { to: '/broker/static-data', label: 'Static Data', icon: Icons.staticData },
   { to: '/broker/settings', label: 'Settings', icon: Icons.settings },
 ];
 
@@ -50,6 +51,7 @@ const titleMap = {
   calendar: ['Calendar', 'Your scheduled events at a glance.'],
   reports: ['Reports', 'Lead conversion, project and agent performance.'],
   history: ['History', 'Full audit trail of important actions.'],
+  'static-data': ['Static Data', 'Lists used in dropdowns — unit types and features.'],
   settings: ['Settings', 'Manage your profile, security and preferences.'],
   leadDetail: ['Lead Details', 'Follow-up timeline and interaction history.'],
   projectDetail: ['Project Details', 'Basic information, pricing and units.'],

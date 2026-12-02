@@ -2,6 +2,7 @@ import React, { useEffect, useState } from 'react';
 import { useDispatch, useSelector } from 'react-redux';
 import { useNavigate } from 'react-router-dom';
 import Badge from '../components/Badge';
+import { Icons } from '../components/icons';
 import SearchableSelect from '../components/SearchableSelect';
 import { agentsResource } from '../store/resources';
 import api from '../api/axios';
@@ -302,7 +303,7 @@ export default function BookingsView({ isAgent }) {
                   <td>{fmt(b.sellingPrice ?? b.amount)}</td>
                   <td>{b.paymentPlanRef?.name || 'Full Payment'}</td>
                   {!isAgent && (
-                    <td><span className="link-btn" style={{ color: 'var(--red)' }} onClick={(e) => { e.stopPropagation(); handleDelete(b); }}>Delete</span></td>
+                    <td><span className="icon-action danger" title="Delete" aria-label="Delete" onClick={(e) => { e.stopPropagation(); handleDelete(b); }}>{Icons.trash}</span></td>
                   )}
                 </tr>
               ))}

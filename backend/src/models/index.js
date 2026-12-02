@@ -12,6 +12,7 @@ const SiteVisitTracker = require('./SiteVisitTracker');
 const SiteVisitStep = require('./SiteVisitStep');
 const Unit = require('./Unit');
 const CustomUnitFeature = require('./CustomUnitFeature');
+const StaticData = require('./StaticData');
 const UnitImage = require('./UnitImage');
 const Installment = require('./Installment');
 const PaymentPlan = require('./PaymentPlan');
@@ -86,6 +87,9 @@ Unit.belongsTo(User, { foreignKey: 'brokerId', as: 'broker' });
 // Custom unit-feature names this broker added (see models/CustomUnitFeature.js).
 User.hasMany(CustomUnitFeature, { foreignKey: 'brokerId', as: 'customUnitFeatures' });
 CustomUnitFeature.belongsTo(User, { foreignKey: 'brokerId', as: 'broker' });
+
+User.hasMany(StaticData, { foreignKey: 'brokerId', as: 'staticData' });
+StaticData.belongsTo(User, { foreignKey: 'brokerId', as: 'broker' });
 
 Unit.hasMany(UnitImage, { foreignKey: 'unitId', as: 'images', onDelete: 'CASCADE' });
 UnitImage.belongsTo(Unit, { foreignKey: 'unitId' });
@@ -171,6 +175,7 @@ module.exports = {
   SiteVisitStep,
   Unit,
   CustomUnitFeature,
+  StaticData,
   UnitImage,
   Installment,
   PaymentPlan,

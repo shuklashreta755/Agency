@@ -1,6 +1,7 @@
 const { Op } = require('sequelize');
 const { Unit, UnitImage, Installment, Project, PaymentPlan, PaymentPlanInstallment } = require('../models');
-const { rememberFeatures } = require('./unitFeatureController');
+const { rememberFeatures, findValue } = require('./staticDataController');
+const XLSX = require('xlsx');
 const { logActivity } = require('../utils/activityLogger');
 const { installmentAmount, advanceError, firstPlanPercentage } = require('../utils/installmentMoney');
 
@@ -10,16 +11,6 @@ const unitInclude = [
   { model: PaymentPlan, as: 'paymentPlanRef', attributes: ['id', 'name'] },
 ];
 
-// Generates the unit's real, dated Installment schedule from its Payment Plan:
-// - If the unit references a project Payment Plan, copy each of that plan's
-//   rows (Name, Milestone, Percentage) — never hardcoded, always the broker's
-//   own saved plan data.
-// - Otherwise (no plan selected) fall back to a single 100% "Full Payment"
-//   installment, due immediately — the same default this app has always had.
-// Due dates are spaced 30 days apart starting today, since a plan's rows only
-// define a milestone/condition (e.g. "On Booking"), not a calendar date.
-// The first installment's amount is the plan percentage minus this unit's
-// advance (see installmentAmount). Later rows are not reduced.
 async function generateInstallments(unit) {
   await Installment.destroy({ where: { unitId: unit.id } });
 
@@ -118,6 +109,12 @@ async function create(req, res) {
     return res.status(400).json({ message: 'Unit No., Unit Type and Total Price are required.' });
   }
 
+  const exists = await Unit.findOne({ where: { projectId: project.id, unitNo } });
+  if (exists) return res.status(400).json({ message: 'A unit with this number already exists in this project.' });
+
+  const typeRow = await findValue(req.brokerId, 'unit-type', unitType);
+  if (!typeRow) return res.status(400).json({ message: 'Unknown unit type. Add it under Static Data first.' });
+
   const remembered = await rememberFeatures(features, req.brokerId);
   if (remembered.error) return res.status(400).json({ message: remembered.error });
   const featureList = remembered.features;
@@ -136,7 +133,7 @@ async function create(req, res) {
   if (advErr) return res.status(400).json({ message: advErr });
 
   const unit = await Unit.create({
-    projectId: project.id, brokerId: req.brokerId, unitNo, unitType, features: featureList,
+    projectId: project.id, brokerId: req.brokerId, unitNo, unitType: typeRow.value, features: featureList,
     // Basic Price is no longer collected on the Add Unit form — it defaults to
     // Total Price and can be fine-tuned afterward via the unit's Pricing edit or
     // Bulk Price Update, both of which still manage it as a distinct value.
@@ -166,6 +163,12 @@ async function update(req, res) {
   if (!unit) return res.status(404).json({ message: 'Unit not found.' });
 
   const { unitNo, unitType, features, sizeSqft, paymentPlanId, description, status } = req.body;
+  let nextType;
+  if (unitType !== undefined) {
+    const typeRow = await findValue(req.brokerId, 'unit-type', unitType);
+    if (!typeRow) return res.status(400).json({ message: 'Unknown unit type. Add it under Static Data first.' });
+    nextType = typeRow.value;
+  }
   let featureList;
   if (features !== undefined) {
     const remembered = await rememberFeatures(features, req.brokerId);
@@ -189,7 +192,7 @@ async function update(req, res) {
   const prevPlanId = unit.paymentPlanId;
   await unit.update({
     ...(unitNo !== undefined && { unitNo }),
-    ...(unitType !== undefined && { unitType }),
+    ...(nextType !== undefined && { unitType: nextType }),
     ...(features !== undefined && { features: featureList }),
     ...(sizeSqft !== undefined && { sizeSqft }),
     ...(paymentPlanId !== undefined && { paymentPlanId: validatedPlanId }),
@@ -331,4 +334,143 @@ async function updateInstallmentStatus(req, res) {
   res.json({ data: installment });
 }
 
-module.exports = { list, getOne, create, update, updatePricing, remove, bulkPricePreview, bulkPriceApply, updateInstallmentStatus, generateInstallments };
+const TEMPLATE_HEADERS = [
+  'Unit Number', 'Unit Type', 'Size (Sq.Ft.)', 'Payment Plan',
+  'Total Price', 'Advance Amount', 'Features', 'Description',
+];
+
+function downloadTemplate(req, res) {
+  const csv = `${TEMPLATE_HEADERS.join(',')}\nA-101,2 BHK,1050,,7200000,0,"Garden Facing, Corner Unit",Replace this sample row`;
+  res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+  res.setHeader('Content-Disposition', 'attachment; filename="units-template.csv"');
+  res.send(csv);
+}
+
+function pickRow(row, keys) {
+  const normalize = (h) => String(h).trim().toLowerCase().replace(/[_\-]+/g, ' ').replace(/\s+/g, ' ');
+  for (const key of Object.keys(row)) {
+    if (keys.includes(normalize(key))) return String(row[key] == null ? '' : row[key]).trim();
+  }
+  return '';
+}
+
+async function importUnits(req, res) {
+  const project = await Project.findOne({ where: { id: req.params.id, brokerId: req.brokerId } });
+  if (!project) return res.status(404).json({ message: 'Project not found.' });
+  if (!req.file) return res.status(400).json({ message: 'No file uploaded. Attach a CSV or Excel file as "file".' });
+
+  let rows;
+  try {
+    const workbook = XLSX.read(req.file.buffer, { type: 'buffer' });
+    const sheet = workbook.Sheets[workbook.SheetNames[0]];
+    rows = XLSX.utils.sheet_to_json(sheet, { defval: '' });
+  } catch (err) {
+    return res.status(400).json({ message: 'Could not parse the uploaded file. Please upload a valid CSV or Excel file.' });
+  }
+  if (!rows.length) return res.status(400).json({ message: 'The uploaded file has no rows.' });
+
+  const plans = await PaymentPlan.findAll({ where: { projectId: project.id } });
+  const planByName = new Map(plans.map((p) => [p.name.trim().toLowerCase(), p.id]));
+  const existing = await Unit.findAll({ where: { projectId: project.id }, attributes: ['unitNo'] });
+  const usedNos = new Set(existing.map((u) => String(u.unitNo).trim().toLowerCase()));
+
+  const results = { created: 0, skipped: 0, errors: [] };
+
+  for (let i = 0; i < rows.length; i++) {
+    const row = rows[i];
+    const unitNo = pickRow(row, ['unit number', 'unit no', 'unit no.', 'unit', 'number']);
+    const unitType = pickRow(row, ['unit type', 'type']);
+    const totalPrice = pickRow(row, ['total price', 'price', 'total']);
+    const sizeSqft = pickRow(row, ['size (sq.ft.)', 'size sqft', 'size', 'sqft', 'sq ft']);
+    const planName = pickRow(row, ['payment plan', 'plan']);
+    const advanceRaw = pickRow(row, ['advance amount', 'advance', 'advance paid']);
+    const featuresRaw = pickRow(row, ['features', 'unit features']);
+    const description = pickRow(row, ['description', 'notes']);
+
+    if (!unitNo || !unitType || !totalPrice) {
+      results.skipped++;
+      results.errors.push(`Row ${i + 2}: Unit Number, Unit Type and Total Price are required — skipped.`);
+      continue;
+    }
+    if (usedNos.has(unitNo.toLowerCase())) {
+      results.skipped++;
+      results.errors.push(`Row ${i + 2}: unit "${unitNo}" already exists — skipped.`);
+      continue;
+    }
+    const typeRow = await findValue(req.brokerId, 'unit-type', unitType);
+    if (!typeRow) {
+      results.skipped++;
+      results.errors.push(`Row ${i + 2}: unknown unit type "${unitType}" — add it under Static Data first.`);
+      continue;
+    }
+    const price = Number(totalPrice);
+    if (!Number.isFinite(price) || price <= 0) {
+      results.skipped++;
+      results.errors.push(`Row ${i + 2}: Total Price must be a positive number — skipped.`);
+      continue;
+    }
+
+    let validatedPlanId = null;
+    if (planName && planName.toLowerCase() !== 'full payment') {
+      validatedPlanId = planByName.get(planName.toLowerCase()) || null;
+      if (!validatedPlanId) {
+        results.skipped++;
+        results.errors.push(`Row ${i + 2}: payment plan "${planName}" not found on this project — skipped.`);
+        continue;
+      }
+    }
+
+    const advance = advanceRaw === '' ? 0 : Number(advanceRaw);
+    if (!Number.isFinite(advance) || advance < 0) {
+      results.skipped++;
+      results.errors.push(`Row ${i + 2}: Advance Amount must be a number — skipped.`);
+      continue;
+    }
+    const advErr = advanceError(price, await firstPlanPercentage(validatedPlanId), advance);
+    if (advErr) {
+      results.skipped++;
+      results.errors.push(`Row ${i + 2}: ${advErr}`);
+      continue;
+    }
+
+    const featureNames = featuresRaw
+      ? featuresRaw.split(/[,|;]/).map((f) => f.trim()).filter(Boolean)
+      : [];
+    const remembered = await rememberFeatures(featureNames, req.brokerId);
+    if (remembered.error) {
+      results.skipped++;
+      results.errors.push(`Row ${i + 2}: ${remembered.error}`);
+      continue;
+    }
+
+    const unit = await Unit.create({
+      projectId: project.id, brokerId: req.brokerId, unitNo, unitType: typeRow.value,
+      features: remembered.features,
+      sizeSqft: sizeSqft === '' ? null : sizeSqft,
+      basicPrice: price, totalPrice: price, advanceAmount: advance,
+      paymentPlanId: validatedPlanId, description: description || null, status: 'Available',
+    });
+    await generateInstallments(unit);
+    usedNos.add(unitNo.toLowerCase());
+    results.created++;
+  }
+
+  await logActivity({
+    brokerId: req.brokerId, userId: req.user.id,
+    action: `Imported ${results.created} unit(s) into project "${project.name}"`, relatedType: 'Project', relatedId: project.id,
+  });
+
+  const detectedColumns = Object.keys(rows[0] || {});
+  let message = `Imported ${results.created} unit(s), skipped ${results.skipped}.`;
+  if (results.created === 0) {
+    message += ` No rows imported — detected columns: [${detectedColumns.join(', ')}]. `
+      + 'Need Unit Number, Unit Type and Total Price.';
+  }
+  res.json({ message, detectedColumns, ...results });
+}
+
+module.exports = {
+  list, getOne, create, update, updatePricing, remove,
+  bulkPricePreview, bulkPriceApply, updateInstallmentStatus, generateInstallments,
+  downloadTemplate, importUnits,
+};

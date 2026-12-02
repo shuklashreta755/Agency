@@ -9,6 +9,7 @@ import ProjectDocuments from '../../components/ProjectDocuments';
 import ProjectImage from '../../components/ProjectImage';
 import api, { SERVER_ORIGIN } from '../../api/axios';
 import ConfirmDialog from '../../components/ConfirmDialog';
+import { Icons } from '../../components/icons';
 import { projectsResource } from '../../store/resources';
 import FormField from '../../components/FormField';
 import useFormValidation from '../../hooks/useFormValidation';
@@ -487,19 +488,23 @@ export default function Projects() {
             <div className="row-flex" style={{ position: 'absolute', top: 8, right: 8, zIndex: 2, gap: 6 }}>
               <button
                 type="button"
-                className="btn btn-ghost"
-                style={{ padding: '4px 10px', fontSize: 12, background: 'var(--card)' }}
+                className="icon-action"
+                title="Edit"
+                aria-label="Edit"
+                style={{ background: 'var(--card)', boxShadow: 'var(--shadow)' }}
                 onClick={() => startEdit(p)}
               >
-                ✏️ Edit
+                {Icons.edit}
               </button>
               <button
                 type="button"
-                className="btn btn-ghost"
-                style={{ padding: '4px 10px', fontSize: 12, background: 'var(--card)', color: 'var(--red)', borderColor: 'var(--red)' }}
+                className="icon-action danger"
+                title="Delete"
+                aria-label="Delete"
+                style={{ background: 'var(--card)', boxShadow: 'var(--shadow)' }}
                 onClick={() => handleDelete(p)}
               >
-                🗑️ Delete
+                {Icons.trash}
               </button>
             </div>
             <Link to={`/broker/projects/${p.id}`} style={{ display: 'block', cursor: 'pointer', color: 'inherit', textDecoration: 'none' }}>

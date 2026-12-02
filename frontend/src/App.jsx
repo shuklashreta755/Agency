@@ -38,6 +38,7 @@ import MeetingsView from './pages/MeetingsView';
 import CalendarView from './pages/CalendarView';
 import HistoryView from './pages/HistoryView';
 import SettingsView from './pages/SettingsView';
+import StaticData from './pages/broker/StaticData';
 
 export default function App() {
   const { user, token } = useSelector((s) => s.auth);
@@ -70,6 +71,7 @@ export default function App() {
         <Route path="calendar" element={<CalendarView />} />
         <Route path="reports" element={<BrokerReports />} />
         <Route path="history" element={<HistoryView />} />
+        <Route path="static-data" element={<StaticData />} />
         <Route path="settings" element={<SettingsView />} />
       </Route>
 

@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import Badge from '../../components/Badge';
+import { Icons } from '../../components/icons';
 import api, { SERVER_ORIGIN } from '../../api/axios';
 import FormField from '../../components/FormField';
 import useFormValidation from '../../hooks/useFormValidation';
@@ -109,7 +110,7 @@ export default function UnitDetail() {
       <div className="card" style={{ marginBottom: 20 }}>
         <div className="card-head">
           <div className="card-title">Pricing<span>Only pricing fields can be edited here — changing Total Price recalculates the installment schedule automatically.</span></div>
-          {!editingPricing && <button className="link-btn" onClick={() => { setEditingPricing(true); setPricingError(''); pricingV.reset(); }}>Edit</button>}
+          {!editingPricing && <button className="icon-action" title="Edit" aria-label="Edit" onClick={() => { setEditingPricing(true); setPricingError(''); pricingV.reset(); }}>{Icons.edit}</button>}
         </div>
 
         {editingPricing ? (

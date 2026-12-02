@@ -1,13 +1,13 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useParams, useNavigate, Link } from 'react-router-dom';
 import KpiCard from '../../components/KpiCard';
 import Badge from '../../components/Badge';
 import SearchableSelect from '../../components/SearchableSelect';
+import StaticOptionSelect from '../../components/StaticOptionSelect';
 import ProjectDocuments from '../../components/ProjectDocuments';
 import { Icons } from '../../components/icons';
 import api, { SERVER_ORIGIN } from '../../api/axios';
 import ConfirmDialog from '../../components/ConfirmDialog';
-import { UNIT_TYPES, UNIT_FEATURES } from '../../constants/unitEnums';
 import FormField from '../../components/FormField';
 import useFormValidation from '../../hooks/useFormValidation';
 import { required, positiveNumber, optionalPositiveNumber, nonNegativeNumber, isBlank } from '../../utils/validation';
@@ -20,7 +20,7 @@ const TABS = [
 ];
 
 const emptyUnit = {
-  unitNo: '', unitType: '2 BHK', features: [], sizeSqft: '', totalPrice: '',
+  unitNo: '', unitType: '', features: [], sizeSqft: '', totalPrice: '',
   advanceAmount: '', paymentPlanId: '', description: '',
 };
 
@@ -35,17 +35,20 @@ export default function ProjectDetail() {
   const [tab, setTab] = useState('overview');
 
   const [showUnitForm, setShowUnitForm] = useState(false);
+  const [duplicatingFrom, setDuplicatingFrom] = useState('');
   const [unitForm, setUnitForm] = useState(emptyUnit);
   const [unitImages, setUnitImages] = useState([]);
   const [savingUnit, setSavingUnit] = useState(false);
 
-  const [customFeatures, setCustomFeatures] = useState([]);
-  const [customInput, setCustomInput] = useState('');
-  const [featureError, setFeatureError] = useState('');
-  const [addingFeature, setAddingFeature] = useState(false);
+  const [unitTypes, setUnitTypes] = useState([]);
+  const [featureRows, setFeatureRows] = useState([]);
+
+  const importInputRef = useRef(null);
+  const [importing, setImporting] = useState(false);
+  const [importResult, setImportResult] = useState(null);
 
   const [showBulk, setShowBulk] = useState(false);
-  const [bulkFeature, setBulkFeature] = useState(UNIT_FEATURES[0]);
+  const [bulkFeature, setBulkFeature] = useState('');
   const [bulkPct, setBulkPct] = useState('');
   const [bulkPreview, setBulkPreview] = useState(null);
   const [bulkBusy, setBulkBusy] = useState(false);
@@ -67,6 +70,7 @@ export default function ProjectDetail() {
   const [bulkError, setBulkError] = useState('');
   const unitV = useFormValidation(unitForm, {
     unitNo: required('Unit no.'),
+    unitType: required('Unit type'),
     totalPrice: positiveNumber('Total price'),
     sizeSqft: optionalPositiveNumber('Size'),
     advanceAmount: (val, all) => {
@@ -91,19 +95,26 @@ export default function ProjectDetail() {
     const { data } = await api.get(`/projects/${id}/payment-plans`);
     setPaymentPlans(data.data);
   };
-  const loadCustomFeatures = async () => {
+  const loadStaticLists = async () => {
     try {
-      const { data } = await api.get('/unit-features');
-      setCustomFeatures(data.data || []);
+      const { data } = await api.get('/static-data');
+      const types = data.data?.['unit-type'] || [];
+      const features = data.data?.['unit-feature'] || [];
+      setUnitTypes(types);
+      setFeatureRows(features);
+      setBulkFeature((prev) => prev || features[0]?.value || '');
+      setUnitForm((prev) => {
+        if (prev.unitType) return prev;
+        const preferred = types.find((t) => t.value === '2 BHK') || types[0];
+        return preferred ? { ...prev, unitType: preferred.value } : prev;
+      });
     } catch {
-      setCustomFeatures([]);
+      setUnitTypes([]);
+      setFeatureRows([]);
     }
   };
 
-  const customNames = customFeatures
-    .map((f) => f.name)
-    .filter((name) => !UNIT_FEATURES.some((preset) => preset.toLowerCase() === name.toLowerCase()));
-  const featureOptions = [...UNIT_FEATURES, ...customNames];
+  const featureOptions = featureRows.map((f) => f.value);
 
   useEffect(() => {
     setLoading(true);
@@ -111,9 +122,7 @@ export default function ProjectDetail() {
     // state and reload everything (including payment plans) fresh.
     setExpandedPlanId(null);
     setUnitForm(emptyUnit);
-    setCustomInput('');
-    setFeatureError('');
-    Promise.all([loadProject(), loadUnits(), loadPaymentPlans(), loadCustomFeatures()]).finally(() => setLoading(false));
+    Promise.all([loadProject(), loadUnits(), loadPaymentPlans(), loadStaticLists()]).finally(() => setLoading(false));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id]);
 
@@ -184,52 +193,61 @@ export default function ProjectDetail() {
     });
   };
 
-  const toggleFeature = (f) => {
-    setUnitForm((prev) => ({
-      ...prev,
-      features: prev.features.includes(f) ? prev.features.filter((x) => x !== f) : [...prev.features, f],
-    }));
+  const closeUnitForm = () => {
+    setShowUnitForm(false);
+    setDuplicatingFrom('');
+    unitV.reset();
+    setUnitForm({
+      ...emptyUnit,
+      unitType: (unitTypes.find((t) => t.value === '2 BHK') || unitTypes[0])?.value || '',
+    });
+    setUnitImages([]);
   };
 
-  const addCustomFeature = async () => {
-    const name = customInput.trim();
-    if (!name) return;
-    setAddingFeature(true);
-    setFeatureError('');
+  const handleDuplicateUnit = (u) => {
+    setDuplicatingFrom(u.unitNo);
+    setUnitForm({
+      unitNo: '',
+      unitType: u.unitType || '',
+      features: Array.isArray(u.features) ? [...u.features] : [],
+      sizeSqft: u.sizeSqft || '',
+      totalPrice: u.totalPrice || '',
+      advanceAmount: u.advanceAmount || '',
+      paymentPlanId: u.paymentPlanId || '',
+      description: u.description || '',
+    });
+    setUnitImages([]);
+    unitV.reset();
+    setShowUnitForm(true);
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  };
+
+  const handleDownloadTemplate = async () => {
+    const { data } = await api.get(`/projects/${id}/units/import-template`, { responseType: 'blob' });
+    const url = URL.createObjectURL(data);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = 'units-template.csv';
+    a.click();
+    URL.revokeObjectURL(url);
+  };
+
+  const handleImportFile = async (e) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    setImporting(true);
+    setImportResult(null);
     try {
-      const { data } = await api.post('/unit-features', { name });
-      const saved = data.data;
-      if (!saved.preset && saved.id) {
-        setCustomFeatures((prev) => (
-          prev.some((f) => f.id === saved.id) ? prev : [...prev, saved].sort((a, b) => a.name.localeCompare(b.name))
-        ));
-      }
-      setUnitForm((prev) => {
-        const already = prev.features.some((f) => f.toLowerCase() === saved.name.toLowerCase());
-        return {
-          ...prev,
-          features: already
-            ? prev.features.map((f) => (f.toLowerCase() === saved.name.toLowerCase() ? saved.name : f))
-            : [...prev.features, saved.name],
-        };
-      });
-      setCustomInput('');
+      const formData = new FormData();
+      formData.append('file', file);
+      const { data } = await api.post(`/projects/${id}/units/import`, formData);
+      setImportResult({ ok: data.created > 0, ...data });
+      await Promise.all([loadUnits(), loadProject(), loadStaticLists()]);
     } catch (err) {
-      setFeatureError(err.response?.data?.message || 'Could not add that feature.');
+      setImportResult({ ok: false, message: err.response?.data?.message || 'Import failed.' });
     } finally {
-      setAddingFeature(false);
-    }
-  };
-
-  const removeCustomFeature = async (feature) => {
-    if (!window.confirm(`Remove "${feature.name}" from the feature list? Units that already use it will keep it.`)) return;
-    try {
-      await api.delete(`/unit-features/${feature.id}`);
-      setCustomFeatures((prev) => prev.filter((f) => f.id !== feature.id));
-      setUnitForm((prev) => ({ ...prev, features: prev.features.filter((f) => f !== feature.name) }));
-      if (bulkFeature === feature.name) setBulkFeature(UNIT_FEATURES[0]);
-    } catch (err) {
-      window.alert(err.response?.data?.message || 'Could not remove that feature.');
+      setImporting(false);
+      e.target.value = '';
     }
   };
 
@@ -250,14 +268,8 @@ export default function ProjectDetail() {
       });
       unitImages.forEach((file) => formData.append('images', file));
       await api.post(`/projects/${id}/units`, formData);
-      setUnitForm(emptyUnit);
-      setUnitImages([]);
-      setCustomInput('');
-      setFeatureError('');
-      unitV.reset();
-      setShowUnitForm(false);
-      await Promise.all([loadUnits(), loadProject()]);
-      await Promise.all([loadUnits(), loadProject(), loadCustomFeatures()]);
+      closeUnitForm();
+      await Promise.all([loadUnits(), loadProject(), loadStaticLists()]);
     } catch (err) {
       window.alert(err.response?.data?.message || 'Could not save unit.');
     } finally {
@@ -390,9 +402,31 @@ export default function ProjectDetail() {
           <div className="toolbar">
             <div className="filters">
               <button className="btn btn-ghost" onClick={() => setShowBulk(!showBulk)}>Bulk Price Update</button>
+              <button className="btn btn-ghost" onClick={handleDownloadTemplate}>Download CSV Template</button>
+              <input ref={importInputRef} type="file" accept=".csv,.xlsx,.xls" style={{ display: 'none' }} onChange={handleImportFile} />
+              <button className="btn btn-ghost" onClick={() => importInputRef.current?.click()} disabled={importing}>
+                {importing ? 'Importing...' : 'Import CSV'}
+              </button>
             </div>
-            <button className="btn btn-primary" onClick={() => { if (showUnitForm) { setShowUnitForm(false); unitV.reset(); setUnitForm(emptyUnit); } else setShowUnitForm(true); }}>{showUnitForm ? 'Cancel' : '+ Add Unit'}</button>
+            <button className="btn btn-primary" onClick={() => { if (showUnitForm) closeUnitForm(); else setShowUnitForm(true); }}>{showUnitForm ? 'Cancel' : '+ Add Unit'}</button>
           </div>
+
+          {importResult && (
+            <div className="card" style={{ marginBottom: 16, borderLeft: `4px solid ${importResult.ok ? 'var(--green)' : 'var(--red)'}` }}>
+              <div className="row-flex" style={{ justifyContent: 'space-between', alignItems: 'flex-start' }}>
+                <div>
+                  <div className="cell-main">{importResult.message}</div>
+                  {importResult.errors?.length > 0 && (
+                    <ul style={{ margin: '8px 0 0', paddingLeft: 18, fontSize: 12.5, color: 'var(--text-600)' }}>
+                      {importResult.errors.slice(0, 10).map((e, i) => <li key={i}>{e}</li>)}
+                      {importResult.errors.length > 10 && <li>...and {importResult.errors.length - 10} more.</li>}
+                    </ul>
+                  )}
+                </div>
+                <button className="link-btn" onClick={() => setImportResult(null)}>Dismiss</button>
+              </div>
+            </div>
+          )}
 
           {showBulk && (
             <div className="card" style={{ marginBottom: 20 }}>
@@ -441,16 +475,33 @@ export default function ProjectDetail() {
 
           {showUnitForm && (
             <div className="card" style={{ marginBottom: 20 }}>
-              <div className="card-title" style={{ marginBottom: 16 }}>New Unit</div>
+              <div className="card-title" style={{ marginBottom: 16 }}>
+                {duplicatingFrom ? `Duplicate Unit (${duplicatingFrom})` : 'New Unit'}
+              </div>
               <form onSubmit={handleAddUnit} noValidate>
                 <div className="form-grid">
                   <FormField label="Unit No." required error={unitV.show('unitNo')}>
-                    <input value={unitForm.unitNo} onChange={(e) => setUnitField('unitNo', e.target.value)} onBlur={() => unitV.touch('unitNo')} />
+                    <input
+                      value={unitForm.unitNo}
+                      placeholder={duplicatingFrom ? 'Enter a new unit number' : undefined}
+                      onChange={(e) => setUnitField('unitNo', e.target.value)}
+                      onBlur={() => unitV.touch('unitNo')}
+                    />
                   </FormField>
-                  <FormField label="Unit Type">
-                    <select value={unitForm.unitType} onChange={(e) => setUnitField('unitType', e.target.value)}>
-                      {UNIT_TYPES.map((t) => <option key={t} value={t}>{t}</option>)}
-                    </select>
+                  <FormField
+                    label="Unit Type"
+                    required
+                    error={unitV.show('unitType')}
+                    hint={!unitV.show('unitType') ? 'Choose from the list. Add or edit types in Static Data.' : undefined}
+                  >
+                    <StaticOptionSelect
+                      placeholder="Search a unit type..."
+                      value={unitForm.unitType}
+                      options={unitTypes}
+                      onChange={(val) => setUnitField('unitType', val)}
+                      onBlur={() => unitV.touch('unitType')}
+                      invalid={!!unitV.show('unitType')}
+                    />
                   </FormField>
                   <FormField label="Size (Sq.Ft.)" error={unitV.show('sizeSqft')}>
                     <input type="number" value={unitForm.sizeSqft} onChange={(e) => setUnitField('sizeSqft', e.target.value)} onBlur={() => unitV.touch('sizeSqft')} />
@@ -504,44 +555,19 @@ export default function ProjectDetail() {
                   <FormField label="Description" style={{ gridColumn: '1 / -1' }}>
                     <input value={unitForm.description} onChange={(e) => setUnitField('description', e.target.value)} />
                   </FormField>
-                  <div className="form-field" style={{ gridColumn: '1 / -1' }}>
-                    <label>Unit Features</label>
-                    <div className="chip-row">
-                      {featureOptions.map((f) => {
-                        const custom = customFeatures.find((c) => c.name === f);
-                        return (
-                          <span key={f} className={`chip ${unitForm.features.includes(f) ? 'active' : ''}`} onClick={() => toggleFeature(f)}>
-                            {f}
-                            {custom && (
-                              <button
-                                type="button"
-                                className="chip-remove"
-                                title="Remove from list"
-                                onClick={(e) => { e.stopPropagation(); removeCustomFeature(custom); }}
-                              >
-                                ×
-                              </button>
-                            )}
-                          </span>
-                        );
-                      })}
-                    </div>
-                    <div className="feature-add-row">
-                      <input
-                        value={customInput}
-                        placeholder="Add custom feature, e.g. Sea Facing"
-                        maxLength={40}
-                        onChange={(e) => { setCustomInput(e.target.value); setFeatureError(''); }}
-                        onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); addCustomFeature(); } }}
-                      />
-                      <button type="button" className="btn btn-ghost" onClick={addCustomFeature} disabled={addingFeature || !customInput.trim()}>
-                        {addingFeature ? 'Adding...' : 'Add'}
-                      </button>
-                    </div>
-                    {featureError
-                      ? <div className="feature-error">{featureError}</div>
-                      : <div className="feature-hint">Custom features are saved for this brokerage and show up on every unit.</div>}
-                  </div>
+                  <FormField
+                    label="Unit Features"
+                    style={{ gridColumn: '1 / -1' }}
+                    hint="Choose from the list. Selected features show as chips. Manage the list in Static Data."
+                  >
+                    <StaticOptionSelect
+                      multiple
+                      placeholder="Search a feature..."
+                      value={unitForm.features}
+                      options={featureRows}
+                      onChange={(next) => setUnitForm((prev) => ({ ...prev, features: next }))}
+                    />
+                  </FormField>
                   <div className="form-field" style={{ gridColumn: '1 / -1' }}>
                     <label>Unit Images</label>
                     <input type="file" accept="image/*" multiple onChange={(e) => setUnitImages(Array.from(e.target.files || []))} />
@@ -549,7 +575,7 @@ export default function ProjectDetail() {
                 </div>
                 <div style={{ marginTop: 16 }}>
                   <button className="btn btn-primary" disabled={savingUnit}>{savingUnit ? 'Saving...' : 'Save Unit'}</button>{' '}
-                  <button type="button" className="btn btn-ghost" onClick={() => { setShowUnitForm(false); unitV.reset(); setUnitForm(emptyUnit); }}>Cancel</button>
+                  <button type="button" className="btn btn-ghost" onClick={closeUnitForm}>Cancel</button>
                 </div>
               </form>
             </div>
@@ -577,8 +603,9 @@ export default function ProjectDetail() {
                       <td><Badge status={u.status} /></td>
                       <td>
                         <Link className="link-btn" to={`/broker/units/${u.id}`}>View</Link>
-                        {' · '}<Link className="link-btn" to={`/broker/units/${u.id}`}>Edit</Link>
-                        {' · '}<span className="link-btn" style={{ color: 'var(--red)' }} onClick={() => handleDeleteUnit(u)}>Delete</span>
+                        {' · '}<Link className="icon-action" title="Edit" aria-label="Edit" to={`/broker/units/${u.id}`}>{Icons.edit}</Link>
+                        {' · '}<span className="link-btn" onClick={() => handleDuplicateUnit(u)}>Duplicate</span>
+                        {' · '}<span className="icon-action danger" title="Delete" aria-label="Delete" onClick={() => handleDeleteUnit(u)}>{Icons.trash}</span>
                       </td>
                     </tr>
                   ))}
@@ -620,7 +647,7 @@ export default function ProjectDetail() {
                           {expandedPlanId === p.id ? 'Hide' : 'View'}
                         </span>
                         {' · '}
-                        <span className="link-btn" style={{ color: 'var(--red)' }} onClick={(e) => { e.stopPropagation(); handleDeletePlan(p); }}>Delete</span>
+                        <span className="icon-action danger" title="Delete" aria-label="Delete" onClick={(e) => { e.stopPropagation(); handleDeletePlan(p); }}>{Icons.trash}</span>
                       </td>
                     </tr>
 
